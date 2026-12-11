@@ -1,99 +1,101 @@
-# Offal internal systems platform — case study
+# Plataforma de sistemas internos Offal — caso de estudio
 
-> How one developer replaced paper forms and spreadsheets at a meat-processing plant with 20+ internal web apps that share one login, one database and one deploy pipeline.
+> Cómo un solo desarrollador reemplazó formularios en papel y planillas en un frigorífico con más de 20 aplicaciones web internas que comparten un login, una base de datos y un pipeline de deploy.
 
-**Role:** sole developer and maintainer (design, build, deploy, support). **Company:** Offal Exp S.A., Buenos Aires, Argentina. **Period:** 2025 – present.
+<p align="right"><a href="README.en.md">🇬🇧 English version</a></p>
 
-This repository contains **documentation only**. The application code lives in private company repositories.
+**Rol:** único desarrollador y responsable (diseño, desarrollo, deploy y soporte). **Empresa:** Offal Exp S.A., Buenos Aires, Argentina. **Período:** 2025 – actualidad.
+
+Este repositorio contiene **solo documentación**. El código de las aplicaciones está en repositorios privados de la empresa.
 
 ---
 
-## The problem
+## El problema
 
-The plant ran its day-to-day controls on Microsoft Forms, Excel sheets, PowerApps and paper: label approvals, supplier check-in, truck washing, driver registration, maintenance rounds, purchasing contracts, quality checks on dispatch. Each one had its own list of users, its own copy of the data and nobody could cross-reference anything. Management KPIs were typed by hand every week.
+Los controles diarios de la planta corrían sobre Microsoft Forms, planillas de Excel, PowerApps y papel: aprobación de etiquetas, ingreso de proveedores, lavado de camiones, registro de choferes, recorridas de mantenimiento, contratos de compras, controles de calidad en expedición. Cada uno tenía su propia lista de usuarios, su propia copia de los datos, y nada se podía cruzar con nada. Los indicadores de gerencia se tipeaban a mano todas las semanas.
 
-## The approach
+## El enfoque
 
-Instead of one monolith or twenty unrelated apps, every system follows the **same pattern**, so a new module takes days instead of weeks and anyone who learns one can maintain all of them.
+En vez de un monolito o de veinte aplicaciones sin relación, cada sistema sigue **el mismo patrón**. Así un módulo nuevo se arma en días en lugar de semanas, y quien aprende uno puede mantener todos.
 
 ```
-User ──▶ Portal (one landing page, cards by permission)
-            │
-            ├──▶ App Service of the module  (Entra ID single sign-on via Easy Auth)
-            │         ├──▶ acceso.Usuarios / acceso.Permisos   who is this person, what role here
-            │         └──▶ module's own schema                 the module's data
-            │
-            └──▶ Per-module integrations:
-                   Quality ──────hybrid connection──▶ on-prem ERP SQL (product master data)
-                   Logistics ─────────────────────▶ access control SQL, GPS API
-                   Suppliers ─────────────────────▶ third-party REST APIs (visitors, HR)
-                   KPIs ──────────────────────────▶ Microsoft Graph (SharePoint budgets)
-                   Labels ────────────────────────▶ Azure Blob Storage (attachments)
+Usuario ──▶ Portal (una sola página de entrada, tarjetas según permisos)
+              │
+              ├──▶ App Service del módulo  (inicio de sesión único con Entra ID vía Easy Auth)
+              │         ├──▶ acceso.Usuarios / acceso.Permisos   quién es esta persona, qué rol tiene acá
+              │         └──▶ esquema propio del módulo            los datos del módulo
+              │
+              └──▶ Integraciones por módulo:
+                     Calidad ───────hybrid connection──▶ SQL del ERP on-premise (maestro de artículos)
+                     Logística ───────────────────────▶ SQL del control de accesos, API de GPS
+                     Proveedores ─────────────────────▶ APIs REST de terceros (visitas, RRHH)
+                     KPI ─────────────────────────────▶ Microsoft Graph (presupuestos en SharePoint)
+                     Etiquetas ───────────────────────▶ Azure Blob Storage (adjuntos)
 ```
 
-### The standard module
+### El módulo estándar
 
-| Layer | Choice | Why |
+| Capa | Elección | Por qué |
 |---|---|---|
-| Backend | Node.js + Express, one server per module | Small, boring, easy to hand over |
-| Frontend | React + Vite, served as static files by the same Express | One process, one deploy, no CORS |
-| Database | **One shared Azure SQL database, one schema per module** | Cross-module queries are possible, cost stays low, modules never touch each other's tables |
-| Identity | Azure App Service Authentication (Easy Auth) against Entra ID | Zero password handling in code; one session for all modules |
-| Authorization | Central `acceso` schema: users, permissions per app, app catalog | Onboarding someone = one row; the portal and every navbar read the same source |
-| Hosting | One Linux App Service per module on a shared plan | Isolation per module, shared cost |
-| Deploy | GitHub Actions on push to `main`; `develop` → test environment | Reproducible; `concurrency` guard avoids 409 conflicts on simultaneous deploys |
-| Mobile | PWA where the user is on the floor (maintenance rounds, truck wash) | No app store, works on the plant's phones |
+| Backend | Node.js + Express, un servidor por módulo | Chico, aburrido, fácil de transferir |
+| Frontend | React + Vite, servido como archivos estáticos por el mismo Express | Un proceso, un deploy, sin CORS |
+| Base de datos | **Una sola base Azure SQL compartida, un esquema por módulo** | Permite consultas entre módulos, el costo se mantiene bajo, ningún módulo toca las tablas de otro |
+| Identidad | Azure App Service Authentication (Easy Auth) contra Entra ID | Cero manejo de contraseñas en el código; una sesión para todos los módulos |
+| Autorización | Esquema central `acceso`: usuarios, permisos por app, catálogo de apps | Dar de alta a alguien es una fila; el portal y todas las barras leen la misma fuente |
+| Hosting | Un App Service Linux por módulo sobre un plan compartido | Aislamiento por módulo, costo compartido |
+| Deploy | GitHub Actions al pushear a `main`; `develop` → ambiente de test | Reproducible; el bloque `concurrency` evita los 409 por deploys simultáneos |
+| Móvil | PWA donde el usuario está en planta (recorridas de mantenimiento, lavadero) | Sin tienda de aplicaciones, funciona en los celulares de la planta |
 
-Shared pieces live in a `plataforma` repo: templates for a new module, the two-row navbar used everywhere, contextual help component, security defaults (helmet, rate limiting behind a proxy), PR template and ESLint config.
+Las piezas comunes viven en un repo `plataforma`: plantillas para un módulo nuevo, la barra de dos renglones que usan todos, componente de ayuda contextual, valores seguros por defecto (helmet, rate limiting detrás de proxy), plantilla de PR y configuración de ESLint.
 
-## The modules
+## Los módulos
 
-| Module | Users | What it replaced |
+| Módulo | Usuarios | Qué reemplazó |
 |---|---|---|
-| Portal | Everyone | Bookmarks and "which link was it?" |
-| Label control (digital forms) | Quality, IT | Paper approval flow for technical labels, with multi-step sign-off and full traceability |
-| Supplier / visitor check-in | Security, HR | Paper logbook at the gate; integrates with the visitor and HR systems |
-| Dispatch quality check | Quality, Shipping | Clipboard checklist; reads product master data from the on-prem ERP and keeps a snapshot per record |
-| Route sheet | Transport | Printed route sheets |
-| Driver registration / logistics | Logistics | Spreadsheet; integrates with access control and GPS |
-| Trip invoicing | Transport, Admin | Manual reconciliation of truck trips against the route sheets |
-| Purchasing contracts | Purchasing | Excel contract register |
-| Budget | Management, Admin | Monthly Excel from SharePoint, now read through Microsoft Graph |
-| Management KPIs | Management | Hand-typed weekly dashboard; now reads live from the other modules |
-| Truck & ice-factory wash (.NET / Blazor) | Wash bay | Paper wash log; timing per stage, operator assignment |
-| Maintenance rounds (engine room) | Maintenance | PowerApp with 14 QR-coded rounds; migrated to a configurable form engine |
-| Tool crib | Maintenance | Paper tool loans |
-| Printer / scanner checks | IT | Weekly manual check of label printers and barcode readers |
-| Users & permissions | IT | SQL inserts by hand; now a screen with audit trail |
-| Tunnel entry, ice, quality | Production, Quality | In progress |
+| Portal | Todos | Favoritos y "¿cuál era el link?" |
+| Control de etiquetas (formularios digitales) | Calidad, Sistemas | Circuito de aprobación en papel de las etiquetas técnicas, con firmas en varios pasos y trazabilidad completa |
+| Ingreso de proveedores y visitas | Vigilancia, RRHH | Cuaderno de portería; se integra con los sistemas de visitas y de RRHH |
+| Control de calidad en expedición | Calidad, Expedición | Checklist en tablilla; lee el maestro de artículos del ERP on-premise y guarda un snapshot por registro |
+| Hoja de ruta | Transporte | Hojas de ruta impresas |
+| Registro de choferes / logística | Logística | Planilla; se integra con control de accesos y GPS |
+| Facturación de viajes | Transporte, Administración | Conciliación manual de viajes de camiones contra las hojas de ruta |
+| Contratos de compras | Compras | Registro de contratos en Excel |
+| Presupuesto | Gerencia, Administración | Excel mensual en SharePoint, ahora leído por Microsoft Graph |
+| KPI de gerencia | Gerencia | Tablero semanal tipeado a mano; ahora lee en vivo de los otros módulos |
+| Lavado de camiones y fábrica de hielo (.NET / Blazor) | Lavadero | Registro de lavados en papel; tiempo por etapa, asignación de operarios |
+| Rutinas de mantenimiento (sala de máquinas) | Mantenimiento | PowerApp con 14 recorridas por código QR; migrada a un motor de formularios configurable |
+| Pañol | Mantenimiento | Préstamos de herramientas en papel |
+| Verificación de impresoras y lectores | Sistemas | Control semanal manual de impresoras de etiquetas y lectores de código de barras |
+| Usuarios y permisos | Sistemas | Inserts en SQL a mano; ahora una pantalla con auditoría |
+| Ingreso a túneles, hielo, calidad | Producción, Calidad | En desarrollo |
 
-## Integrations worth mentioning
+## Integraciones que vale la pena mencionar
 
-- **ERP (on-prem SQL Server) from Azure** through a hybrid connection, with a snapshot strategy so screens keep working when the tunnel is down.
-- **Access control (Hikvision) → HR (Humand)**: webhook middleware that turns door events into clock-in/out records.
-- **EDI for a retail customer**: fixed-width ORDERS files picked up over SFTP and imported into the ERP; Excel → ORDERS converter for the sales team.
-- **Industrial weighing**: dynamic checkweigher project with a PLC vendor; the ERP exposes a SQL view with per-product weight limits and the scale reports weights over RS-232.
-- **Microsoft Graph**: budgets read straight from SharePoint, no manual Excel uploads.
+- **ERP (SQL Server on-premise) desde Azure** por hybrid connection, con una estrategia de snapshot para que las pantallas sigan funcionando cuando el túnel se cae.
+- **Control de accesos (Hikvision) → RRHH (Humand)**: middleware por webhook que convierte eventos de puerta en fichadas de entrada y salida.
+- **EDI con una cadena de supermercados**: archivos ORDERS de ancho fijo que se bajan por SFTP y se importan en el ERP; conversor de Excel a ORDERS para el equipo comercial.
+- **Pesaje industrial**: proyecto de balanza dinámica con rechazo junto a un proveedor de PLC; el ERP expone una vista SQL con los límites de peso por artículo y la balanza informa los pesos por RS-232.
+- **Microsoft Graph**: presupuestos leídos directo de SharePoint, sin cargas manuales de Excel.
 
-## Decisions and lessons
+## Decisiones y lecciones
 
-- **Shared database, schema per module** beat "one database per app". Cross-module reporting became trivial and cost stayed flat. The rule "a module never touches another module's tables" is enforced by review, not by the engine, and it has held.
-- **Central identity first.** Before the `acceso` schema, every app had its own user table and onboarding was a mess. Moving to one padrón plus Easy Auth removed all password code from the platform.
-- **Easy Auth + Front Door bites on POST.** Easy Auth's anti-CSRF rejects POSTs without a Referer or with a Host different from the Origin. Fix: `referrerPolicy: same-origin` and set the origin host header to the custom domain.
-- **Never deploy code that assumes a migration already ran.** Verify the schema first, tolerate its absence, check the log afterwards.
-- **Preview before merge.** There is no hosted staging for every module, so every PR ships with screenshots of the app running locally.
-- **`concurrency` in every workflow.** Two pushes in a row used to produce 409s from App Service; the guard Azure's generated workflow lacks fixed it.
-- **Rate limiting behind App Service** needs a key generator that strips the port from `X-Forwarded-For`, or every request counts as a new client.
+- **Base compartida con un esquema por módulo** le ganó a "una base por app". Los reportes entre módulos se volvieron triviales y el costo se mantuvo plano. La regla "un módulo nunca toca las tablas de otro" se sostiene por revisión de código, no por el motor, y hasta ahora se cumplió.
+- **Identidad central primero.** Antes del esquema `acceso`, cada app tenía su propia tabla de usuarios y dar de alta a alguien era un lío. Pasar a un solo padrón más Easy Auth sacó todo el código de contraseñas de la plataforma.
+- **Easy Auth + Front Door muerde en los POST.** El anti-CSRF de Easy Auth rechaza POST sin Referer o con un Host distinto del Origin. Solución: `referrerPolicy: same-origin` y fijar el encabezado de host de origen al dominio propio.
+- **Nunca deployar código que asume que una migración ya corrió.** Verificar el esquema primero, tolerar que falte, revisar el log después.
+- **Preview antes de mergear.** No hay staging hosteado para cada módulo, así que cada PR va con capturas de la app corriendo en local.
+- **`concurrency` en todos los workflows.** Dos pushes seguidos producían 409 desde App Service; el bloque que el workflow generado por Azure no trae lo resolvió.
+- **Rate limiting detrás de App Service** necesita un generador de clave que saque el puerto de `X-Forwarded-For`, o cada request cuenta como un cliente nuevo.
 
-## By the numbers
+## En números
 
 | | |
 |---|---|
-| Modules in production | 15+ |
-| Shared Azure SQL schemas | 12+ |
-| App Services | one per module, one plan |
-| Deploys | GitHub Actions, push to `main` |
-| Team | 1 developer, with the IT office for infrastructure and support |
+| Módulos en producción | 15+ |
+| Esquemas en la Azure SQL compartida | 12+ |
+| App Services | uno por módulo, un solo plan |
+| Deploys | GitHub Actions, push a `main` |
+| Equipo | 1 desarrollador, con la oficina de Sistemas para infraestructura y soporte |
 
 ## Stack
 
@@ -101,4 +103,4 @@ Node.js · Express · React · Vite · SQL Server / Azure SQL · Azure App Servi
 
 ---
 
-*Written by Roberto Sanabria. Screenshots are redacted where they show production data.*
+*Escrito por Roberto Sanabria. Las capturas están editadas donde muestran datos de producción.*
